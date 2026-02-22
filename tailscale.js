@@ -5,7 +5,7 @@ const { exec } = require("child_process");
 const CONFIG = {
   email: "simon.douglas@streem.com.au",
   password: process.argv[2], // Load from CLI argument
-  headless: false, // Set to true after testing
+  headless: true, // Set to true after testing
 };
 
 if (!CONFIG.password) {
@@ -26,15 +26,13 @@ if (!CONFIG.password) {
   console.log("Starting tailscale up...");
   // Use spawn to stream output instead of waiting for exit
   // Added --qr to suppress default browser opening on some platforms
-  const tailscaleProcess = spawn("tailscale", [
-    "up",
-    "--force-reauth",
-    "--accept-routes",
-    "--json",
-    "--qr",
-  ], {
-    env: { ...process.env, TS_NO_BROWSER: '1', BROWSER: 'none' }
-  });
+  const tailscaleProcess = spawn(
+    "tailscale",
+    ["up", "--force-reauth", "--accept-routes", "--json", "--qr"],
+    {
+      env: { ...process.env, TS_NO_BROWSER: "1", BROWSER: "none" },
+    },
+  );
 
   let authUrlCaptured = false;
 
