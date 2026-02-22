@@ -128,7 +128,10 @@ if (!CONFIG.password) {
             await nextButtonHandle.click();
           }
         } catch (e) {
-          console.log("Error trying to click Next button:", e);
+            // Ignore execution context errors (navigation happened)
+            if (!e.message.includes("Execution context was destroyed")) {
+               console.log("Error trying to click Next button:", e);
+            }
         }
       } catch (e) {
         console.log(
@@ -200,6 +203,14 @@ if (!CONFIG.password) {
     } finally {
       console.log("Closing browser...");
       await browser.close();
+      
+      // Ensure we exit the process, as the tailscale spawn might keep the event loop alive
+      // if it hasn't exited yet.
+      if (tailscaleProcess && !tailscaleProcess.killed) {
+          console.log("Killing tailscale process listener...");
+          tailscaleProcess.kill();
+      }
+      process.exit(0);
     }
   }
 })();
