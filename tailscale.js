@@ -25,12 +25,16 @@ if (!CONFIG.password) {
   const { spawn } = require("child_process");
   console.log("Starting tailscale up...");
   // Use spawn to stream output instead of waiting for exit
+  // Added --qr to suppress default browser opening on some platforms
   const tailscaleProcess = spawn("tailscale", [
     "up",
     "--force-reauth",
     "--accept-routes",
     "--json",
-  ]);
+    "--qr",
+  ], {
+    env: { ...process.env, TS_NO_BROWSER: '1', BROWSER: 'none' }
+  });
 
   let authUrlCaptured = false;
 
@@ -78,8 +82,10 @@ if (!CONFIG.password) {
 
         // Look for "Sign in with Google" button
         const googleButtonHandle = await page.evaluateHandle(() => {
-             const buttons = Array.from(document.querySelectorAll('button'));
-             return buttons.find(b => b.innerText.includes('Sign in with Google'));
+          const buttons = Array.from(document.querySelectorAll("button"));
+          return buttons.find((b) =>
+            b.innerText.includes("Sign in with Google"),
+          );
         });
 
         if (googleButtonHandle && googleButtonHandle.asElement()) {
@@ -99,34 +105,33 @@ if (!CONFIG.password) {
         await page.waitForSelector('input[type="email"]', { timeout: 15000 });
         await page.type('input[type="email"]', CONFIG.email);
         console.log("Email entered, waiting before submitting...");
-        
+
         // Add delay to ensure UI is ready
-        await new Promise(r => setTimeout(r, 2000));
-        
+        await new Promise((r) => setTimeout(r, 2000));
+
         console.log("Attempting to submit email...");
-        
+
         // Try pressing Enter
         await page.keyboard.press("Enter");
-        
+
         // Look for the "Next" button by text content using XPath
         try {
-            // Wait a moment for Enter to potentially work
-            await new Promise(r => setTimeout(r, 1000));
-            
-            // In newer Puppeteer versions, $x is removed or moved. Use waitForSelector with specific text or evaluate
-            const nextButtonHandle = await page.evaluateHandle(() => {
-                const buttons = Array.from(document.querySelectorAll('button'));
-                return buttons.find(b => b.innerText.includes('Next'));
-            });
+          // Wait a moment for Enter to potentially work
+          await new Promise((r) => setTimeout(r, 1000));
 
-            if (nextButtonHandle && nextButtonHandle.asElement()) {
-                console.log("Found Next button by text, clicking it...");
-                await nextButtonHandle.click();
-            }
+          // In newer Puppeteer versions, $x is removed or moved. Use waitForSelector with specific text or evaluate
+          const nextButtonHandle = await page.evaluateHandle(() => {
+            const buttons = Array.from(document.querySelectorAll("button"));
+            return buttons.find((b) => b.innerText.includes("Next"));
+          });
+
+          if (nextButtonHandle && nextButtonHandle.asElement()) {
+            console.log("Found Next button by text, clicking it...");
+            await nextButtonHandle.click();
+          }
         } catch (e) {
-            console.log("Error trying to click Next button:", e);
+          console.log("Error trying to click Next button:", e);
         }
-
       } catch (e) {
         console.log(
           "Email input not found (or already filled?), checking for password...",
@@ -137,28 +142,33 @@ if (!CONFIG.password) {
       console.log("Waiting for password input...");
       // Increase timeout and wait for email input to potentially disappear or password to appear
       try {
+        await page.waitForSelector('input[type="password"]', {
+          visible: true,
+          timeout: 30000,
+        });
+      } catch (e) {
+        console.log(
+          "Password input not found by selector. Dumping HTML for debug...",
+        );
+        const html = await page.content();
+        // console.log(html); // Too large, maybe check for specific elements
+
+        // Try to click "Next" again?
+        const nextButtonHandle = await page.evaluateHandle(() => {
+          const buttons = Array.from(document.querySelectorAll("button"));
+          return buttons.find((b) => b.innerText.includes("Next"));
+        });
+
+        if (nextButtonHandle && nextButtonHandle.asElement()) {
+          console.log("Found Next button again, clicking it...");
+          await nextButtonHandle.click();
           await page.waitForSelector('input[type="password"]', {
             visible: true,
-            timeout: 30000,
+            timeout: 10000,
           });
-      } catch (e) {
-          console.log("Password input not found by selector. Dumping HTML for debug...");
-          const html = await page.content();
-          // console.log(html); // Too large, maybe check for specific elements
-          
-          // Try to click "Next" again?
-          const nextButtonHandle = await page.evaluateHandle(() => {
-                const buttons = Array.from(document.querySelectorAll('button'));
-                return buttons.find(b => b.innerText.includes('Next'));
-          });
-          
-          if (nextButtonHandle && nextButtonHandle.asElement()) {
-              console.log("Found Next button again, clicking it...");
-              await nextButtonHandle.click();
-              await page.waitForSelector('input[type="password"]', { visible: true, timeout: 10000 });
-          } else {
-              throw e;
-          }
+        } else {
+          throw e;
+        }
       }
 
       // Small delay to ensure animation/transition is done
@@ -170,16 +180,17 @@ if (!CONFIG.password) {
       await page.keyboard.press("Enter");
 
       // Wait for Tailscale to authorize
-      console.log("Waiting for final navigation...");
+      console.log("Waiting for final navigation (including potential 2FA)...");
 
       // Wait for success indication
       try {
         // Wait for success message or redirect
+        // Increased timeout to 90s to account for 2FA manual entry
         await page.waitForFunction(
           () =>
             document.body.innerText.includes("Successful") ||
             document.body.innerText.includes("Authenticated"),
-          { timeout: 60000 },
+          { timeout: 90000 },
         );
         console.log("✅ Tailscale login successful!");
       } catch (e) {
@@ -187,7 +198,7 @@ if (!CONFIG.password) {
       }
     } catch (err) {
       console.error("❌ Login failed:", err);
-        await page.screenshot({ path: "error.png" });
+      await page.screenshot({ path: "error.png" });
     } finally {
       console.log("Closing browser...");
       await browser.close();
